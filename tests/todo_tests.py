@@ -1,7 +1,10 @@
 import pytest
 from django.contrib.auth.models import User
 from rest_framework_simplejwt.tokens import AccessToken
+from datetime import timedelta
+from django.utils import timezone
 from todo.models import Tasks, Categories, Subtasks
+from todo.tasks import delete_old_completed_tasks
 
 @pytest.fixture
 def test_user(db):
@@ -161,3 +164,22 @@ def test_api_tasks_only_own(client):
 
     titles = [task['title'] for task in data['results']]
     assert 'Task of User B' not in titles
+
+
+@pytest.mark.django_db
+def test_delete_old_completed_tasks(test_user):
+    old = Tasks.objects.create(
+        user=test_user, title='Old', is_active=False,
+        completed_at=timezone.now() - timedelta(days=2),
+    )
+    fresh = Tasks.objects.create(
+        user=test_user, title='Fresh', is_active=False,
+        completed_at=timezone.now(),
+    )
+    active = Tasks.objects.create(user=test_user, title='Active', is_active=True)
+
+    delete_old_completed_tasks()
+
+    assert not Tasks.objects.filter(pk=old.pk).exists()
+    assert Tasks.objects.filter(pk=fresh.pk).exists()
+    assert Tasks.objects.filter(pk=active.pk).exists()
